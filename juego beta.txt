@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Shooter — Juego en HTML5</title>
+  <meta name="description" content="Mini Shooter: un juego arcade simple en una sola página. Mueve la nave, dispara enemigos y consigue la mayor puntuación." />
+
+  <style>
+    :root{
+      --bg:#0b1220;
+      --panel:#0f1724;
+      --accent:#00d4ff;
+      --accent2:#ff007a;
+      --muted:#9fb3c8;
+      --card:#0e1a2b;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body{height:100%}
+    body{
+      background: radial-gradient(circle at 10% 10%, rgba(0,212,255,0.04), transparent 10%), var(--bg);
+      color:#d8eefb;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+      display:flex;align-items:center;justify-content:center;padding:18px;
+    }
+
+    .container{
+      width:100%;max-width:980px;border-radius:12px;padding:12px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border:1px solid rgba(255,255,255,0.03);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+    }
+
+    header{
+      display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;
+    }
+    h1{font-size:1.05rem;color:var(--accent);letter-spacing:-0.5px}
+    .controls{display:flex;gap:8px;align-items:center}
+
+    button{
+      background:linear-gradient(90deg,var(--accent),var(--accent2));
+      color:#041018;border:none;padding:8px 12px;border-radius:8px;font-weight:700;cursor:pointer;
+      box-shadow:0 6px 20px rgba(0,212,255,0.06);
+    }
+    button.secondary{
+      background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);
+      box-shadow:none;font-weight:600;
+    }
+    .meta{color:var(--muted);font-size:0.9rem}
+
+    /* Layout */
+    .game-wrap{display:flex;gap:12px;align-items:flex-start}
+    canvas{background:linear-gradient(#061018, #03101a);border-radius:8px;display:block}
+    aside{
+      width:220px;min-width:180px;
+      display:flex;flex-direction:column;gap:10px;
+    }
+    .panel{
+      background:var(--card);padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);
+    }
+    .stat{font-size:0.95rem;color:#dff6ff;margin-bottom:6px}
+    .big{font-size:1.6rem;font-weight:800;color:var(--accent)}
+
+    /* Mobile touch controls */
+    .touch-controls{display:none;margin-top:8px;gap:8px}
+    .touch-btn{
+      background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.03);padding:10px 12px;border-radius:10px;color:var(--muted);
+      font-weight:800;font-size:1rem;
+    }
+
+    @media (max-width:880px){
+      .game-wrap{flex-direction:column;align-items:center}
+      aside{width:100%;display:flex;flex-direction:row;justify-content:space-between}
+      .touch-controls{display:flex}
+    }
+  </style>
+</head>
+<body>
+  <div class="container" role="application" aria-label="Mini Shooter">
+    <header>
+      <div>
+        <h1>Mini Shooter</h1>
+        <div class="meta">Mover: A / D o ← → · Disparar: Barra espaciadora · Toque en móvil para disparar</div>
+      </div>
+
+      <div class="controls" aria-hidden="false">
+        <button id="startBtn">Iniciar</button>
+        <button id="pauseBtn" class="secondary">Pausar</button>
+        <button id="resetBtn" class="secondary">Reiniciar</button>
+      </div>
+    </header>
+
+    <div class="game-wrap">
+      <canvas id="gameCanvas" width="720" height="480" role="img" aria-label="Área de juego"></canvas>
+
+      <aside aria-label="Panel de juego">
+        <div class="panel" id="panelTop">
+          <div class="stat">Puntuación</div>
+          <div class="big" id="score">0</div>
+          <div style="height:8px"></div>
+          <div class="stat">Vidas</div>
+          <div class="big" id="lives">3</div>
+        </div>
+
+        <div class="panel" id="panelMid">
+          <div class="stat">Nivel</div>
+          <div class="big" id="level">1</div>
+          <div style="height:8px"></div>
+          <div class="stat">Enemigos</div>
+          <div class="big" id="enemiesCount">0</div>
+        </div>
+
+        <div class="panel" id="panelBottom">
+          <div style="font-size:0.95rem;color:var(--muted);margin-bottom:6px">Controles táctiles</div>
+          <div class="touch-controls" id="touchControls">
+            <button class="touch-btn" id="leftBtn">◀</button>
+            <button class="touch-btn" id="fireBtn">●</button>
+            <button class="touch-btn" id="rightBtn">▶</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    /* ===== Juego: Mini Shooter (single file) =====
+       Mecánica simple:
+       - Nave en la parte inferior: mover izquierda/derecha y disparar
+       - Enemigos aparecen en oleadas desde arriba y se desplazan hacia abajo con patrones simples
+       - Colisiones bala-enemigo y enemigo-jugador
+       - Puntuación, vidas y niveles
+    */
+
+    // Canvas y contexto
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Controles DOM
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const levelEl = document.getElementById('level');
+    const enemiesCountEl = document.getElementById('enemiesCount');
+
+    // Touch controls
+    const leftBtn = document.getElementById('leftBtn');
+    const rightBtn = document.getElementById('rightBtn');
+    const fireBtn = document.getElementById('fireBtn');
+
+    // Estado del juego
+    let running = false;
+    let paused = false;
+    let lastTime = 0;
+    let spawnTimer = 0;
+    let spawnInterval = 1500; // ms
+    let score = 0;
+    let level = 1;
+    let lives = 3;
+
+    // Entidades
+    const player = {
+      x: canvas.width / 2,
+      y: canvas.height - 48,
+      w: 36,
+      h: 18,
+      speed: 280, // px/s
+      cooldown: 0,
+      cooldownMax: 350 // ms
+    };
+
+    let bullets = []; // player bullets
+    let enemies = []; // enemies array
+    let keys = {};
+
+    // Utility: rect collision
+    function collide(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    // Game actions
+    function startGame() {
+      resetGame();
+      running = true;
+      paused = false;
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    }
+
+    function pauseGame() {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Reanudar' : 'Pausar';
+    }
+
+    function resetGame() {
+      running = false;
+      paused = false;
+      score = 0;
+      level = 1;
+      lives = 3;
+      bullets = [];
+      enemies = [];
+      spawnTimer = 0;
+      spawnInterval = 1500;
+      player.x = canvas.width / 2;
+      player.cooldown = 0;
+      updateUI();
+      pauseBtn.textContent = 'Pausar';
+      drawStartScreen();
+    }
+
+    // Spawn enemigos basico
+    function spawnEnemy() {
+      // patrón simple: varia posición x y velocidad según el nivel
+      const w = 28;
+      const h = 18;
+      const x = Math.random() * (canvas.width - w - 20) + 10;
+      const speed = 40 + Math.random() * 40 + (level - 1) * 10;
+      const hp = 1 + Math.floor(level / 3);
+      const enemy = { x, y: -h, w, h, speed, hp, oscill: Math.random() * Math.PI * 2 };
+      enemies.push(enemy);
+    }
+
+    // Actualización del estado
+    function update(dt) {
+      // Player movement
+      let move = 0;
+      if (keys['ArrowLeft'] || keys['a']) move -= 1;
+      if (keys['ArrowRight'] || keys['d']) move += 1;
+      // clamp movement for mobile touch override
+      if (touchState.left) move = -1;
+      if (touchState.right) move = 1;
+
+      player.x += move * player.speed * dt;
+      player.x = Math.max(8, Math.min(canvas.width - player.w - 8, player.x));
+
+      // Shooting cooldown
+      player.cooldown -= dt * 1000;
+      if ((keys[' '] || keys['Space'] || keys['Spacebar'] || touchState.fire) && player.cooldown <= 0) {
+        fireBullet();
+        player.cooldown = player.cooldownMax;
+      }
+
+      // Bullets movement
+      bullets.forEach((b, i) => {
+        b.y -= b.speed * dt;
+        if (b.y + b.h < 0) bullets.splice(i, 1);
+      });
+
+      // Enemies spawn logic
+      spawnTimer += dt * 1000;
+      if (spawnTimer >= spawnInterval) {
+        spawnTimer = 0;
+        // spawn several enemies based on level
+        const count = 1 + Math.floor(level / 2);
+        for (let i = 0; i < count; i++) spawnEnemy();
+      }
+
+      // Enemies movement and oscillation
+      enemies.forEach((e, i) => {
+        e.y += e.speed * dt;
+        e.osc += dt * 3; // oscillation increment
+        e.x += Math.sin(e.osc) * 20 * dt;
+
+        // enemy reaches bottom -> damage player
+        if (e.y > canvas.height + 40) {
+          enemies.splice(i, 1);
+          lives -= 1;
+          updateUI();
+          if (lives <= 0) endGame();
+        }
+      });
+
+      // Collision detection: bullets vs enemies
+      bullets.forEach((b, bi) => {
+        enemies.forEach((e, ei) => {
+          if (collide(b, e)) {
+            // hit
+            e.hp -= 1;
+            bullets.splice(bi, 1);
+            if (e.hp <= 0) {
+              // enemy death
+              score += 10;
+              enemies.splice(ei, 1);
+              // level progression
+              if (score % 100 === 0) {
+                levelUp();
+              }
+              updateUI();
+            }
+          }
+        });
+      });
+
+      // Collision: enemies vs player
+      enemies.forEach((e, ei) => {
+        const playerRect = { x: player.x, y: player.y, w: player.w, h: player.h };
+        if (collide(e, playerRect)) {
+          enemies.splice(ei, 1);
+          lives -= 1;
+          updateUI();
+          if (lives <= 0) endGame();
+        }
+      });
+    }
+
+    // Dibujado
+    function render() {
+      // Clear
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background stars (simple)
+      drawStars();
+
+      // Draw player (triangle ship)
+      drawPlayer();
+
+      // Draw bullets
+      ctx.fillStyle = '#99f0ff';
+      bullets.forEach(b => {
+        ctx.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
+      });
+
+      // Draw enemies
+      enemies.forEach(e => {
+        // enemy body
+        ctx.save();
+        ctx.translate(e.x + e.w / 2, e.y + e.h / 2);
+        const hue = 200 + (e.hp * 30);
+        ctx.fillStyle = `hsl(${hue},80%,60%)`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, e.w / 2, e.h / 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // eye
+        ctx.fillStyle = '#041018';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // HUD: just border glow
+      ctx.strokeStyle = 'rgba(0,212,255,0.02)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0.5, 0.5, canvas.width - 1, canvas.height - 1);
+    }
+
+    // Stars background caching for performance
+    const starField = [];
+    function initStars(){
+      starField.length = 0;
+      const count = Math.floor((canvas.width * canvas.height) / 8000);
+      for (let i = 0; i < count; i++){
+        starField.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 1.5,
+          alpha: 0.2 + Math.random() * 0.8
+        });
+      }
+    }
+    function drawStars(){
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      starField.forEach(s => {
+        ctx.fillStyle = `rgba(180,230,255,${s.alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function drawPlayer(){
+      ctx.save();
+      ctx.translate(player.x + player.w / 2, player.y + player.h / 2);
+      // ship body (triangle)
+      ctx.fillStyle = '#e6ffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -player.h);
+      ctx.lineTo(-player.w / 2, player.h / 2);
+      ctx.lineTo(player.w / 2, player.h / 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // thruster glow
+      ctx.fillStyle = 'rgba(255,0,122,0.12)';
+      ctx.beginPath();
+      ctx.ellipse(0, player.h, player.w * 0.45, player.h * 0.6, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function fireBullet(){
+      const b = {
+        x: player.x + player.w / 2 - 3,
+        y: player.y - 8,
+        w: 6,
+        h: 10,
+        speed: 420
+      };
+      bullets.push(b);
+    }
+
+    function levelUp(){
+      level += 1;
+      // make game harder
+      spawnInterval = Math.max(600, spawnInterval - 120);
+      // increase enemy speed slightly
+      enemies.forEach(e => e.speed *= 1.08);
+      updateUI();
+    }
+
+    function updateUI(){
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+      levelEl.textContent = level;
+      enemiesCountEl.textContent = enemies.length;
+    }
+
+    function endGame(){
+      running = false;
+      drawGameOver();
+    }
+
+    // Game loop
+    function loop(now){
+      if (!running) return;
+      if (paused) {
+        lastTime = now;
+        requestAnimationFrame(loop);
+        return;
+      }
+      const dt = Math.min(0.05, (now - lastTime) / 1000); // clamp dt
+      lastTime = now;
+
+      update(dt);
+      render();
+
+      requestAnimationFrame(loop);
+    }
+
+    // Start/demo screen drawing
+    function drawStartScreen(){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      drawStars();
+      ctx.fillStyle = '#dff6ff';
+      ctx.textAlign = 'center';
+      ctx.font = '700 28px Inter, system-ui';
+      ctx.fillText('Mini Shooter', canvas.width / 2, canvas.height / 2 - 24);
+      ctx.font = '400 14px Inter, system-ui';
+      ctx.fillStyle = '#bcdff0';
+      ctx.fillText('Pulsa "Iniciar" o presiona Espacio para comenzar', canvas.width / 2, canvas.height / 2 + 6);
+    }
+
+    function drawGameOver(){
+      ctx.save();
+      ctx.fillStyle = 'rgba(2,6,12,0.6)';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.font = '800 36px Inter, system-ui';
+      ctx.fillStyle = 'rgba(255,20,120,0.95)';
+      ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 10);
+      ctx.font = '600 18px Inter, system-ui';
+      ctx.fillStyle = '#cfefff';
+      ctx.fillText('Puntuación: ' + score, canvas.width / 2, canvas.height / 2 + 18);
+      ctx.restore();
+    }
+
+    // Keyboard events
+    window.addEventListener('keydown', (e) => {
+      keys[e.key] = true;
+      // quick start with space
+      if (!running && (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Space')) {
+        startGame();
+      }
+      // prevent default for space to avoid page scroll
+      if (e.key === ' ') e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => {
+      keys[e.key] = false;
+    });
+
+    // Buttons
+    startBtn.addEventListener('click', () => {
+      if (!running) startGame();
+    });
+    pauseBtn.addEventListener('click', () => {
+      if (!running) return;
+      pauseGame();
+    });
+    resetBtn.addEventListener('click', () => {
+      resetGame();
+    });
+
+    // Resize canvas responsively while preserving aspect ratio
+    function fitCanvas() {
+      const maxW = Math.min(window.innerWidth - 48, 900);
+      const ratio = canvas.width / canvas.height;
+      const w = Math.max(320, Math.min(maxW, canvas.width));
+      canvas.style.width = w + 'px';
+      canvas.style.height = Math.round(w / ratio) + 'px';
+    }
+    window.addEventListener('resize', fitCanvas);
+
+    // Touch controls state
+    const touchState = { left: false, right: false, fire: false };
+    leftBtn && leftBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchState.left = true; });
+    leftBtn && leftBtn.addEventListener('touchend', (e) => { e.preventDefault(); touchState.left = false; });
+
+    rightBtn && rightBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchState.right = true; });
+    rightBtn && rightBtn.addEventListener('touchend', (e) => { e.preventDefault(); touchState.right = false; });
+
+    fireBtn && fireBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchState.fire = true; setTimeout(()=> touchState.fire=false, 100); });
+    fireBtn && fireBtn.addEventListener('touchend', (e) => { e.preventDefault(); touchState.fire = false; });
+
+    // Also allow clicking the canvas on mobile to fire
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      touchState.fire = true;
+      setTimeout(()=> touchState.fire = false, 120);
+    });
+
+    // Initialize
+    initStars();
+    fitCanvas();
+    drawStartScreen();
+    updateUI();
+
+    // Make sure the canvas is crisp on high DPI screens
+    function scaleForHiDPI() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = 720;
+      const h = 480;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      initStars(); // recalc stars for new resolution
+      drawStartScreen();
+    }
+    scaleForHiDPI();
+    window.addEventListener('resize', () => {
+      fitCanvas();
+      initStars();
+    });
+
+    // Optional: allow spacebar to shoot even when running
+    window.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Space') {
+        keys[' '] = true;
+        e.preventDefault();
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Spacebar' || e.key === 'Space') {
+        keys[' '] = false;
+        e.preventDefault();
+      }
+    });
+  </script>
+</body>
+</html>
